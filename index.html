@@ -1,0 +1,1208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShiftWise — Smart Staff Scheduler</title>
+
+  <!-- Tailwind CSS (CDN — includes all utility classes) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!-- React 18 + ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+
+  <!-- Babel — transpiles JSX in the browser -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    * { font-family: 'DM Sans', sans-serif; box-sizing: border-box; }
+    .mono { font-family: 'DM Mono', monospace; }
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(100,116,139,.3); border-radius: 2px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,.5); }
+    @keyframes tagIn  { from { opacity:0; transform:scale(0.75); } to { opacity:1; transform:scale(1); } }
+    @keyframes slideY { from { opacity:0; transform:translateY(-10px); } to { opacity:1; transform:translateY(0); } }
+    @keyframes pulseD { 0%,100%{opacity:1} 50%{opacity:.4} }
+    .tag-in  { animation: tagIn  .18s cubic-bezier(.34,1.56,.64,1) both; }
+    .slide-y { animation: slideY .25s cubic-bezier(.16,1,.3,1) both; }
+    .dot-pulse { animation: pulseD 2s ease-in-out infinite; }
+    @media print {
+      .no-print { display:none!important; }
+      body { background:#fff!important; color:#000!important; }
+      .print-title { display:block!important; font-size:18px; font-weight:700; margin-bottom:12px; }
+    }
+    .print-title { display: none; }
+  </style>
+</head>
+<body class="m-0 p-0">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const {
+      useState, useEffect, useMemo, useCallback, useRef, memo
+    } = React;
+
+    /* ─── INLINE SVG ICONS (Lucide-compatible paths) ─── */
+    const ICONS = {
+      X:            '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>',
+      Plus:         '<line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>',
+      Download:     '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>',
+      Copy:         '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>',
+      Printer:      '<polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect>',
+      Moon:         '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>',
+      Sun:          '<circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>',
+      Users:        '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>',
+      Star:         '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>',
+      Calendar:     '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line>',
+      ChevronRight: '<polyline points="9 18 15 12 9 6"></polyline>',
+      Trash2:       '<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>',
+      BarChart3:    '<path d="M3 3v18h18"></path><path d="M18 17V9"></path><path d="M13 17V5"></path><path d="M8 17v-3"></path>',
+      Info:         '<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line>',
+      Check:        '<polyline points="20 6 9 12 4 16"></polyline>',
+      AlertCircle:  '<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>',
+      GripVertical: '<circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle>',
+      Zap:          '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>',
+      FileJson:     '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M10 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1"></path><path d="M14 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1"></path>',
+      TrendingUp:   '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline>',
+      ShieldCheck:  '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path>',
+    };
+
+    /* Renders any icon by name */
+    function LI({ name, size = 16, className = "" }) {
+      return (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width={size} height={size}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+          dangerouslySetInnerHTML={{ __html: ICONS[name] || "" }}
+        />
+      );
+    }
+
+    /* ─── CONSTANTS ─── */
+    const uid = () => Math.random().toString(36).slice(2, 11) + Date.now().toString(36);
+
+    const DAY_NAMES  = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+    const DAY_SHORT  = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+    const DAY_EMOJIS = ["🔵","🟣","🔷","🟢","🟡","🔴","🟤"];
+
+    const WEEK_MODES = [
+      { key:"6+1", label:"Normal Week",  work:6, rest:1, desc:"Standard rotation", color:"emerald" },
+      { key:"5+2", label:"Short Week",   work:5, rest:2, desc:"1 public holiday",  color:"amber"   },
+      { key:"4+3", label:"Mini Week",    work:4, rest:3, desc:"2 public holidays", color:"rose"    },
+    ];
+
+    const DAY_COLORS_DARK = [
+      "bg-blue-500/15 text-blue-300 border-blue-500/25",
+      "bg-violet-500/15 text-violet-300 border-violet-500/25",
+      "bg-cyan-500/15 text-cyan-300 border-cyan-500/25",
+      "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
+      "bg-amber-500/15 text-amber-300 border-amber-500/25",
+      "bg-rose-500/15 text-rose-300 border-rose-500/25",
+      "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/25",
+    ];
+    const DAY_COLORS_LIGHT = [
+      "bg-blue-50 text-blue-700 border-blue-200",
+      "bg-violet-50 text-violet-700 border-violet-200",
+      "bg-cyan-50 text-cyan-700 border-cyan-200",
+      "bg-emerald-50 text-emerald-700 border-emerald-200",
+      "bg-amber-50 text-amber-700 border-amber-200",
+      "bg-rose-50 text-rose-700 border-rose-200",
+      "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200",
+    ];
+
+    /* ─── REST DAY CALCULATOR ───
+       6+1 → [base]
+       5+2 → [base, (base+3)%7]          — maximally spaced
+       4+3 → [base, (base+2)%7, (base+5)%7] — evenly spaced
+       All distributions keep per-day coverage mathematically equal.
+    ─────────────────────────────── */
+    function computeRestDays(masterIdx, weekMode) {
+      const base = masterIdx % 7;
+      if (weekMode === "5+2") return [base, (base + 3) % 7];
+      if (weekMode === "4+3") return [base, (base + 2) % 7, (base + 5) % 7];
+      return [base];
+    }
+
+    /* ─── EMPLOYEE BUBBLE (memoised) ─── */
+    const EmployeeBubble = memo(function EmployeeBubble({
+      employee, index, isPriority, onRemove,
+      onDragStart, onDragOver, onDrop, isDarkMode
+    }) {
+      const [dragging, setDragging] = useState(false);
+      const [dragOver, setDragOver] = useState(false);
+
+      const handleDragStart = (e) => { setDragging(true);  onDragStart(e, index); };
+      const handleDragEnd   = ()  => { setDragging(false); };
+      const handleDragOver  = (e) => { e.preventDefault(); setDragOver(true);  onDragOver(e, index); };
+      const handleDragLeave = ()  => setDragOver(false);
+      const handleDrop      = (e) => { setDragOver(false); onDrop(e, index); };
+
+      const base          = "group relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium cursor-grab active:cursor-grabbing select-none border";
+      const priorityDark  = "bg-amber-950/70 border-amber-600/40 text-amber-200 hover:bg-amber-900/70 hover:border-amber-500/60";
+      const priorityLight = "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100";
+      const standardDark  = "bg-slate-800/80 border-slate-600/40 text-slate-300 hover:bg-slate-700/80 hover:border-slate-500/60";
+      const standardLight = "bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200";
+      const colorClass    = isPriority ? (isDarkMode ? priorityDark : priorityLight) : (isDarkMode ? standardDark : standardLight);
+
+      return (
+        <div
+          draggable
+          onDragStart={handleDragStart} onDragEnd={handleDragEnd}
+          onDragOver={handleDragOver}   onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={`${base} ${colorClass}
+            ${dragging ? "opacity-35 scale-90" : "opacity-100 scale-100"}
+            ${dragOver ? "ring-2 ring-amber-400 ring-offset-1 scale-105" : ""}`}
+        >
+          <LI name="GripVertical" size={9} className="opacity-30 flex-shrink-0" />
+          <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold flex-shrink-0 ${isPriority ? "bg-amber-500/25 text-amber-400" : "bg-slate-500/25 text-slate-400"}`}>
+            {index + 1}
+          </span>
+          {isPriority && <span className="text-[10px] leading-none">✨</span>}
+          <span className="max-w-[110px] truncate">{employee.name}</span>
+          <button
+            onClick={(e) => { e.stopPropagation(); onRemove(employee.id); }}
+            className="opacity-0 group-hover:opacity-100 ml-0.5 hover:text-red-400 focus:outline-none"
+          >
+            <LI name="X" size={9} />
+          </button>
+        </div>
+      );
+    });
+
+    /* ─── SCHEDULE ROW (memoised) ─── */
+    const ScheduleRow = memo(function ScheduleRow({
+      dayIndex, dayName, restingEmployees, totalEmployees, isHoliday, isDarkMode
+    }) {
+      const workingCount  = isHoliday ? 0 : totalEmployees - restingEmployees.length;
+      const utilPct       = totalEmployees > 0 ? (workingCount / totalEmployees) * 100 : 0;
+      const barColor      = utilPct > 80 ? "bg-emerald-500" : utilPct > 55 ? "bg-amber-500" : "bg-rose-500";
+      const dayColorClass = isDarkMode ? DAY_COLORS_DARK[dayIndex] : DAY_COLORS_LIGHT[dayIndex];
+      const dm            = isDarkMode;
+
+      return (
+        <tr className={`border-b ${dm ? "border-slate-800/50 hover:bg-slate-800/25" : "border-slate-100 hover:bg-slate-50/60"} ${isHoliday ? (dm ? "bg-red-950/15" : "bg-red-50/50") : ""}`}>
+          <td className="px-5 py-3.5 whitespace-nowrap align-middle w-36">
+            <div className="flex items-center gap-2">
+              <span className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border tracking-wide ${dayColorClass}`}>
+                {dayName}
+              </span>
+              {isHoliday && (
+                <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${dm ? "bg-red-900/40 border-red-700/40 text-red-300" : "bg-red-100 border-red-200 text-red-600"}`}>
+                  🎉 Off
+                </span>
+              )}
+            </div>
+          </td>
+          <td className="px-5 py-3 align-middle">
+            <div className="flex flex-wrap gap-1">
+              {isHoliday ? (
+                <span className={`text-xs italic ${dm ? "text-slate-500" : "text-slate-400"}`}>All staff — Public Holiday</span>
+              ) : restingEmployees.length === 0 ? (
+                <span className={`text-xs italic ${dm ? "text-slate-600" : "text-slate-400"}`}>—</span>
+              ) : (
+                restingEmployees.map((emp) => (
+                  <span key={emp.id} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${
+                    emp.isPriority
+                      ? dm ? "bg-amber-950/60 border-amber-700/40 text-amber-300" : "bg-amber-50 border-amber-200 text-amber-700"
+                      : dm ? "bg-slate-800/70 border-slate-600/30 text-slate-400" : "bg-slate-100 border-slate-200 text-slate-600"
+                  }`}>
+                    {emp.isPriority && <span className="text-[8px]">✨</span>}
+                    {emp.name}
+                  </span>
+                ))
+              )}
+            </div>
+          </td>
+          <td className="px-5 py-3.5 whitespace-nowrap align-middle w-44">
+            <div className="flex items-center gap-2.5">
+              <div className={`h-1.5 w-20 rounded-full overflow-hidden flex-shrink-0 ${dm ? "bg-slate-700/70" : "bg-slate-200"}`}>
+                <div className={`h-full rounded-full ${barColor}`} style={{ width: `${utilPct}%` }} />
+              </div>
+              <span className={`text-sm font-semibold tabular-nums mono ${dm ? "text-slate-200" : "text-slate-800"}`}>
+                {workingCount}
+                <span className={`text-xs font-normal ml-0.5 ${dm ? "text-slate-500" : "text-slate-400"}`}>/{totalEmployees}</span>
+              </span>
+            </div>
+          </td>
+        </tr>
+      );
+    });
+
+    /* ═══════════════════════════════════════════
+       ROOT APP COMPONENT
+    ═══════════════════════════════════════════ */
+    function App() {
+
+      /* ── STATE ── */
+      const [priorityEmployees, setPriorityEmployees] = useState(() => {
+        try { return JSON.parse(localStorage.getItem("sw_priority") || "[]"); } catch { return []; }
+      });
+      const [standardEmployees, setStandardEmployees] = useState(() => {
+        try { return JSON.parse(localStorage.getItem("sw_standard") || "[]"); } catch { return []; }
+      });
+      const [globalHolidays, setGlobalHolidays] = useState(() => {
+        try { return JSON.parse(localStorage.getItem("sw_holidays") || "[]"); } catch { return []; }
+      });
+      const [weekMode, setWeekMode] = useState(() => {
+        const v = localStorage.getItem("sw_weekmode");
+        return (v === "6+1" || v === "5+2" || v === "4+3") ? v : "6+1";
+      });
+      const [isDarkMode, setIsDarkMode] = useState(() => {
+        try { return JSON.parse(localStorage.getItem("sw_dark") ?? "true"); } catch { return true; }
+      });
+
+      const [activeTab, setActiveTab]       = useState("input");
+      const [priorityText, setPriorityText] = useState("");
+      const [standardText, setStandardText] = useState("");
+      const [showPInput, setShowPInput]     = useState(false);
+      const [showSInput, setShowSInput]     = useState(false);
+      const [searchQuery, setSearchQuery]   = useState("");
+      const [copied, setCopied]             = useState(false);
+      const [toast, setToast]               = useState(null);
+
+      const dragSrc  = useRef(null);
+      const dragKind = useRef(null);
+
+      /* ── PERSIST ── */
+      useEffect(() => { localStorage.setItem("sw_priority", JSON.stringify(priorityEmployees)); }, [priorityEmployees]);
+      useEffect(() => { localStorage.setItem("sw_standard", JSON.stringify(standardEmployees)); }, [standardEmployees]);
+      useEffect(() => { localStorage.setItem("sw_holidays", JSON.stringify(globalHolidays));   }, [globalHolidays]);
+      useEffect(() => { localStorage.setItem("sw_weekmode", weekMode);                          }, [weekMode]);
+      useEffect(() => { localStorage.setItem("sw_dark", JSON.stringify(isDarkMode));            }, [isDarkMode]);
+
+      /* ── TOAST ── */
+      const notify = useCallback((msg, type = "ok") => {
+        setToast({ msg, type });
+        setTimeout(() => setToast(null), 3200);
+      }, []);
+
+      /* ── PARSE NAMES ── */
+      const parseNames = useCallback((raw) =>
+        raw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean).map(name => ({ id: uid(), name }))
+      , []);
+
+      /* ── IMPORT ── */
+      const importPriority = useCallback(() => {
+        const parsed = parseNames(priorityText);
+        if (!parsed.length) return;
+        setPriorityEmployees(prev => {
+          const seen = new Set(prev.map(e => e.name.toLowerCase()));
+          return [...prev, ...parsed.filter(e => !seen.has(e.name.toLowerCase()))];
+        });
+        setPriorityText(""); setShowPInput(false);
+        notify(`✨ ${parsed.length} priority employee${parsed.length > 1 ? "s" : ""} added`);
+      }, [priorityText, parseNames, notify]);
+
+      const importStandard = useCallback(() => {
+        const parsed = parseNames(standardText);
+        if (!parsed.length) return;
+        setStandardEmployees(prev => {
+          const seen = new Set(prev.map(e => e.name.toLowerCase()));
+          return [...prev, ...parsed.filter(e => !seen.has(e.name.toLowerCase()))];
+        });
+        setStandardText(""); setShowSInput(false);
+        notify(`👤 ${parsed.length} staff member${parsed.length > 1 ? "s" : ""} added`);
+      }, [standardText, parseNames, notify]);
+
+      /* ── REMOVE ── */
+      const removePriority = useCallback((id) => setPriorityEmployees(prev => prev.filter(e => e.id !== id)), []);
+      const removeStandard = useCallback((id) => setStandardEmployees(prev => prev.filter(e => e.id !== id)), []);
+
+      /* ── CLEAR ── */
+      const clearAll = useCallback(() => {
+        if (!window.confirm("Clear all employees and settings?")) return;
+        setPriorityEmployees([]); setStandardEmployees([]); setGlobalHolidays([]); setWeekMode("6+1");
+        notify("🗑️ Workspace cleared");
+      }, [notify]);
+
+      /* ── HOLIDAYS ── */
+      const toggleHoliday = useCallback((d) =>
+        setGlobalHolidays(prev => prev.includes(d) ? prev.filter(x => x !== d) : [...prev, d])
+      , []);
+
+      /* ── DRAG & DROP — Priority ── */
+      const pDragStart = useCallback((e, i) => { dragSrc.current = i; dragKind.current = "p"; e.dataTransfer.effectAllowed = "move"; }, []);
+      const pDragOver  = useCallback((e)    => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }, []);
+      const pDrop      = useCallback((e, i) => {
+        e.preventDefault();
+        if (dragKind.current !== "p" || dragSrc.current === i) return;
+        setPriorityEmployees(prev => {
+          const a = [...prev]; const [r] = a.splice(dragSrc.current, 1); a.splice(i, 0, r); return a;
+        });
+      }, []);
+
+      /* ── DRAG & DROP — Standard ── */
+      const sDragStart = useCallback((e, i) => { dragSrc.current = i; dragKind.current = "s"; e.dataTransfer.effectAllowed = "move"; }, []);
+      const sDragOver  = useCallback((e)    => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }, []);
+      const sDrop      = useCallback((e, i) => {
+        e.preventDefault();
+        if (dragKind.current !== "s" || dragSrc.current === i) return;
+        setStandardEmployees(prev => {
+          const a = [...prev]; const [r] = a.splice(dragSrc.current, 1); a.splice(i, 0, r); return a;
+        });
+      }, []);
+
+      /* ══════════════════════════════════════════════════
+         CORE ALGORITHM
+         P priority employees are interleaved evenly among S standard.
+         Each employee[i] gets restDays computed by computeRestDays(i, weekMode).
+      ══════════════════════════════════════════════════ */
+      const masterSchedule = useMemo(() => {
+        const P = priorityEmployees.length;
+        const S = standardEmployees.length;
+        const Total = P + S;
+        if (Total === 0) return [];
+
+        const arr = new Array(Total).fill(null);
+
+        if (P > 0) {
+          const step = Math.max(1, Math.floor(Total / P));
+          let pi = 0;
+          for (let slot = 0; slot < Total && pi < P; slot += step) {
+            let pos = slot;
+            while (pos < Total && arr[pos] !== null) pos++;
+            if (pos < Total) arr[pos] = { ...priorityEmployees[pi++], isPriority: true };
+          }
+          for (; pi < P; pi++) {
+            const empty = arr.indexOf(null);
+            if (empty !== -1) arr[empty] = { ...priorityEmployees[pi], isPriority: true };
+          }
+        }
+
+        let si = 0;
+        for (let i = 0; i < Total; i++) {
+          if (arr[i] === null && si < S) arr[i] = { ...standardEmployees[si++], isPriority: false };
+        }
+
+        return arr.filter(Boolean).map((emp, idx) => ({
+          ...emp,
+          masterIndex: idx,
+          restDay:     idx % 7,
+          restDays:    computeRestDays(idx, weekMode),
+        }));
+      }, [priorityEmployees, standardEmployees, weekMode]);
+
+      /* ── DAY VIEW ── */
+      const scheduleByDay = useMemo(() =>
+        DAY_NAMES.map((name, di) => {
+          const isHoliday = globalHolidays.includes(di);
+          const resting   = isHoliday ? masterSchedule : masterSchedule.filter(e => e.restDays.includes(di));
+          return {
+            dayIndex: di, dayName: name, isHoliday,
+            restingEmployees: resting,
+            workingCount: isHoliday ? 0 : masterSchedule.length - resting.length,
+          };
+        })
+      , [masterSchedule, globalHolidays]);
+
+      /* ── ANALYTICS ── */
+      const stats = useMemo(() => {
+        const n = masterSchedule.length;
+        if (n === 0) return { total: 0, avg: 0, peak: 0, low: 0, perfectDays: 0, healthScore: 0 };
+        const nums = scheduleByDay.map(d => d.workingCount);
+        const avg  = nums.reduce((a, v) => a + v, 0) / 7;
+        const peak = Math.max(...nums);
+        const low  = Math.min(...nums);
+        const perfectDays = nums.filter(w => w / n >= 0.75).length;
+        const variance = nums.reduce((a, v) => a + Math.abs(v - avg), 0) / 7;
+        const healthScore = Math.round(Math.max(0, 100 - (variance / Math.max(n, 1)) * 100));
+        return { total: n, avg, peak, low, perfectDays, healthScore };
+      }, [masterSchedule, scheduleByDay]);
+
+      /* ── FILTERED ROSTER ── */
+      const filteredRoster = useMemo(() => {
+        if (!searchQuery.trim()) return masterSchedule;
+        const q = searchQuery.toLowerCase();
+        return masterSchedule.filter(e => e.name.toLowerCase().includes(q));
+      }, [masterSchedule, searchQuery]);
+
+      const currentWeekMode = WEEK_MODES.find(m => m.key === weekMode);
+      const totalEmployees  = masterSchedule.length;
+      const previewPCount   = priorityText.trim() ? parseNames(priorityText).length : 0;
+      const previewSCount   = standardText.trim() ? parseNames(standardText).length : 0;
+
+      /* ── CSV EXPORT ── */
+      const handleDownloadCSV = useCallback(() => {
+        if (!masterSchedule.length) { notify("No employees to export", "err"); return; }
+        const header = ["Master#","Employee","Type","Rest Days","Week Mode",...DAY_NAMES].join(",");
+        const rows = masterSchedule.map(emp => {
+          const days = DAY_NAMES.map((_, di) =>
+            globalHolidays.includes(di) ? "Holiday" : emp.restDays.includes(di) ? "Rest" : "Work"
+          );
+          return [`"${emp.masterIndex+1}"`,`"${emp.name}"`,emp.isPriority?"Priority":"Standard",emp.restDays.map(d=>DAY_NAMES[d]).join("+"),weekMode,...days].join(",");
+        });
+        const csv  = [header,...rows].join("\n");
+        const blob = new Blob([csv], { type:"text/csv;charset=utf-8;" });
+        const url  = URL.createObjectURL(blob);
+        const a    = Object.assign(document.createElement("a"), { href:url, download:`shiftwise_${new Date().toISOString().slice(0,10)}.csv` });
+        a.click(); URL.revokeObjectURL(url);
+        notify("📥 CSV downloaded");
+      }, [masterSchedule, globalHolidays, weekMode, notify]);
+
+      /* ── JSON EXPORT ── */
+      const handleDownloadJSON = useCallback(() => {
+        if (!masterSchedule.length) { notify("No employees to export", "err"); return; }
+        const payload = {
+          generatedAt: new Date().toISOString(), weekMode,
+          totalEmployees: masterSchedule.length,
+          priorityCount: priorityEmployees.length,
+          standardCount: standardEmployees.length,
+          globalHolidays: globalHolidays.map(d => DAY_NAMES[d]),
+          schedule: scheduleByDay.map(({ dayName, isHoliday, workingCount, restingEmployees }) => ({
+            day: dayName, isHoliday, workingCount,
+            resting: restingEmployees.map(e => ({ name:e.name, type:e.isPriority?"priority":"standard" })),
+          })),
+          roster: masterSchedule.map(emp => ({
+            position: emp.masterIndex+1, name:emp.name,
+            type:emp.isPriority?"priority":"standard",
+            restDays: emp.restDays.map(d => DAY_NAMES[d]),
+          })),
+        };
+        const blob = new Blob([JSON.stringify(payload,null,2)], { type:"application/json" });
+        const url  = URL.createObjectURL(blob);
+        const a    = Object.assign(document.createElement("a"), { href:url, download:`shiftwise_${new Date().toISOString().slice(0,10)}.json` });
+        a.click(); URL.revokeObjectURL(url);
+        notify("📦 JSON exported");
+      }, [masterSchedule, scheduleByDay, globalHolidays, weekMode, priorityEmployees, standardEmployees, notify]);
+
+      /* ── WHATSAPP COPY ── */
+      const handleCopyWhatsApp = useCallback(async () => {
+        if (!masterSchedule.length) { notify("Nothing to copy", "err"); return; }
+        let t = `🗓️ *WEEKLY STAFF SCHEDULE — ShiftWise*\n`;
+        t += `📊 Total: ${masterSchedule.length}  |  ✨ Priority: ${priorityEmployees.length}  |  👤 Standard: ${standardEmployees.length}\n`;
+        t += `📅 Mode: ${currentWeekMode.label} (${weekMode})\n━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+        scheduleByDay.forEach(({ dayName, dayIndex, isHoliday, restingEmployees, workingCount }) => {
+          t += `${DAY_EMOJIS[dayIndex]} *${dayName.toUpperCase()}*\n`;
+          if (isHoliday) { t += `   🎉 Public Holiday — All staff off\n`; }
+          else {
+            t += `   ✅ On duty: ${workingCount} employee${workingCount !== 1 ? "s" : ""}\n`;
+            if (restingEmployees.length)
+              t += `   😴 Resting: ${restingEmployees.map(e => (e.isPriority ? "✨" : "") + e.name).join(", ")}\n`;
+          }
+          t += "\n";
+        });
+        t += `━━━━━━━━━━━━━━━━━━━━━━━━━━\n🤖 ShiftWise`;
+        try {
+          await navigator.clipboard.writeText(t);
+          setCopied(true); setTimeout(() => setCopied(false), 2800);
+          notify("📋 Copied to clipboard!");
+        } catch { notify("Clipboard permission denied", "err"); }
+      }, [masterSchedule, priorityEmployees, standardEmployees, scheduleByDay, weekMode, currentWeekMode, notify]);
+
+      /* ── PRINT ── */
+      const handlePrint = useCallback(() => window.print(), []);
+
+      /* ── THEME TOKENS ── */
+      const dm = isDarkMode;
+      const tk = {
+        bg:          dm ? "bg-[#030712]"              : "bg-slate-50",
+        panel:       dm ? "bg-slate-900 border-slate-800/70" : "bg-white border-slate-200",
+        panelGlass:  dm ? "bg-slate-900/70 border-slate-800/50 backdrop-blur-xl" : "bg-white/80 border-slate-200/70 backdrop-blur-xl",
+        text:        dm ? "text-slate-100"            : "text-slate-900",
+        muted:       dm ? "text-slate-400"            : "text-slate-500",
+        faint:       dm ? "text-slate-600"            : "text-slate-300",
+        input:       dm
+          ? "bg-slate-800/70 border-slate-700 text-slate-100 placeholder:text-slate-600 focus:border-amber-500/50 focus:ring-amber-500/15"
+          : "bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-amber-500/20",
+        btn:         dm
+          ? "bg-slate-800 border-slate-700/60 text-slate-300 hover:bg-slate-700 hover:text-slate-100"
+          : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900",
+        tabActive:   dm ? "bg-slate-800 text-white shadow-lg"             : "bg-white text-slate-900 shadow-md",
+        tabInactive: dm ? "text-slate-500 hover:text-slate-300 hover:bg-slate-800/50" : "text-slate-500 hover:text-slate-700 hover:bg-white/60",
+        thead:       dm ? "bg-slate-800/50 text-slate-400"                : "bg-slate-50/80 text-slate-500",
+        divider:     dm ? "border-slate-800/60"                           : "border-slate-100",
+        emptyBorder: dm ? "border-slate-800"                              : "border-slate-200",
+        dayColor:    (i) => dm ? DAY_COLORS_DARK[i] : DAY_COLORS_LIGHT[i],
+      };
+
+      /* ════════════════════════ RENDER ════════════════════════ */
+      return (
+        <div className={`min-h-screen ${tk.bg} ${tk.text}`}>
+
+          {/* Background mesh (dark only) */}
+          {dm && (
+            <div className="fixed inset-0 pointer-events-none overflow-hidden" style={{zIndex:0}}>
+              <div className="absolute -top-32 left-1/4  w-96 h-96 bg-amber-600 rounded-full blur-3xl opacity-5" />
+              <div className="absolute bottom-0 right-1/4 w-80 h-80 bg-blue-600   rounded-full blur-3xl opacity-5" />
+            </div>
+          )}
+
+          {/* TOAST */}
+          {toast && (
+            <div className={`fixed top-4 right-4 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl border shadow-2xl slide-y backdrop-blur-xl ${
+              toast.type === "err"
+                ? dm ? "bg-red-950/95 border-red-800/60 text-red-300" : "bg-red-50 border-red-200 text-red-700"
+                : dm ? "bg-slate-900/95 border-slate-700/60 text-slate-200" : "bg-white border-slate-200 text-slate-800"
+            }`}>
+              <LI name={toast.type === "err" ? "AlertCircle" : "Check"} size={13} className={toast.type === "err" ? "text-red-400" : "text-emerald-400"} />
+              <span className="text-[13px] font-medium">{toast.msg}</span>
+            </div>
+          )}
+
+          {/* ═══════════ HEADER ═══════════ */}
+          <header className={`sticky top-0 z-40 border-b no-print ${tk.panelGlass} ${tk.divider}`}>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4 py-3">
+
+              {/* Brand */}
+              <div className="flex items-center gap-3 flex-shrink-0">
+                <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{background:"linear-gradient(135deg,#f59e0b,#f97316)",boxShadow:"0 4px 12px rgba(245,158,11,.25)"}}>
+                  <LI name="Zap" size={15} className="text-white" />
+                </div>
+                <div>
+                  <h1 className="text-[13px] font-semibold leading-tight tracking-tight">
+                    Shift<span className="text-amber-500">Wise</span>
+                  </h1>
+                  <p className={`text-[10px] leading-tight mono ${tk.muted}`}>
+                    {totalEmployees > 0 ? `${totalEmployees} employee${totalEmployees > 1 ? "s" : ""} · ${currentWeekMode.label}` : "Ready to configure"}
+                  </p>
+                </div>
+              </div>
+
+              {/* Live stats chips */}
+              <div className="hidden sm:flex items-center gap-1.5">
+                {priorityEmployees.length > 0 && (
+                  <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] border ${dm ? "bg-amber-950/50 border-amber-800/40 text-amber-400" : "bg-amber-50 border-amber-200 text-amber-700"}`}>
+                    <span className="dot-pulse w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
+                    <span className="font-semibold mono">{priorityEmployees.length}</span>
+                    <span className={tk.muted}>Priority</span>
+                  </div>
+                )}
+                {standardEmployees.length > 0 && (
+                  <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] border ${dm ? "bg-blue-950/50 border-blue-800/40 text-blue-400" : "bg-blue-50 border-blue-200 text-blue-700"}`}>
+                    <span className="dot-pulse w-1.5 h-1.5 rounded-full bg-blue-400 inline-block" style={{animationDelay:".6s"}} />
+                    <span className="font-semibold mono">{standardEmployees.length}</span>
+                    <span className={tk.muted}>Standard</span>
+                  </div>
+                )}
+                {weekMode !== "6+1" && (
+                  <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] border ${
+                    weekMode === "5+2"
+                      ? dm ? "bg-amber-950/50 border-amber-800/40 text-amber-400" : "bg-amber-50 border-amber-200 text-amber-700"
+                      : dm ? "bg-rose-950/50 border-rose-800/40 text-rose-400" : "bg-rose-50 border-rose-200 text-rose-700"
+                  }`}>
+                    <span className="font-semibold mono">{weekMode}</span>
+                    <span className={tk.muted}>mode</span>
+                  </div>
+                )}
+                {globalHolidays.length > 0 && (
+                  <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] border ${dm ? "bg-red-950/50 border-red-800/40 text-red-400" : "bg-red-50 border-red-200 text-red-600"}`}>
+                    🎉 <span className="font-semibold mono">{globalHolidays.length}</span> holiday{globalHolidays.length > 1 ? "s" : ""}
+                  </div>
+                )}
+              </div>
+
+              {/* Action buttons */}
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <button onClick={() => setIsDarkMode(v => !v)} className={`p-2 rounded-xl border ${tk.btn}`} title="Toggle theme">
+                  <LI name={dm ? "Sun" : "Moon"} size={14} />
+                </button>
+                <button onClick={handleDownloadCSV} disabled={!totalEmployees} className={`hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[12px] font-medium disabled:opacity-40 disabled:cursor-not-allowed ${tk.btn}`}>
+                  <LI name="Download" size={12} /> CSV
+                </button>
+                <button onClick={handleDownloadJSON} disabled={!totalEmployees} className={`hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[12px] font-medium disabled:opacity-40 disabled:cursor-not-allowed ${tk.btn}`}>
+                  <LI name="FileJson" size={12} /> JSON
+                </button>
+                <button onClick={handleCopyWhatsApp} disabled={!totalEmployees} className={`hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[12px] font-medium disabled:opacity-40 disabled:cursor-not-allowed ${
+                  copied ? (dm ? "bg-emerald-900/50 border-emerald-700/60 text-emerald-400" : "bg-emerald-50 border-emerald-200 text-emerald-700") : tk.btn
+                }`}>
+                  <LI name={copied ? "Check" : "Copy"} size={12} />
+                  {copied ? "Copied!" : "WhatsApp"}
+                </button>
+                <button onClick={handlePrint} disabled={!totalEmployees} className={`hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[12px] font-medium disabled:opacity-40 disabled:cursor-not-allowed ${tk.btn}`}>
+                  <LI name="Printer" size={12} /> Print
+                </button>
+                {totalEmployees > 0 && (
+                  <button onClick={clearAll} className={`p-2 rounded-xl border ${dm ? "bg-red-950/30 border-red-900/50 text-red-500 hover:bg-red-950/60" : "bg-red-50 border-red-200 text-red-500 hover:bg-red-100"}`}>
+                    <LI name="Trash2" size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* ═══════════ TABS ═══════════ */}
+          <div className={`sticky top-[56px] z-30 border-b no-print ${tk.panelGlass} ${tk.divider}`}>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6">
+              <div className="flex gap-0.5 py-1.5">
+                {[
+                  { key:"input",     label:"Setup",    icon:"Users",    badge:null },
+                  { key:"schedule",  label:"Schedule", icon:"Calendar", badge:totalEmployees || null },
+                  { key:"analytics", label:"Analytics",icon:"BarChart3",badge:null },
+                ].map(({ key, label, icon, badge }) => (
+                  <button key={key} onClick={() => setActiveTab(key)}
+                    className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] font-medium ${activeTab === key ? tk.tabActive : tk.tabInactive}`}>
+                    <LI name={icon} size={13} />
+                    {label}
+                    {badge !== null && (
+                      <span className={`ml-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold mono ${dm ? "bg-amber-500/20 text-amber-400" : "bg-amber-100 text-amber-700"}`}>{badge}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* ═══════════ MAIN CONTENT ═══════════ */}
+          <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6" style={{position:"relative",zIndex:10}}>
+
+            {/* ─────────── SETUP TAB ─────────── */}
+            {activeTab === "input" && (
+              <div className="space-y-5">
+
+                {/* Week Mode */}
+                <div className={`rounded-2xl border p-5 ${tk.panel} shadow-sm`}>
+                  <div className="mb-3">
+                    <h2 className="text-[13px] font-semibold">Week Mode</h2>
+                    <p className={`text-[11px] mt-0.5 ${tk.muted}`}>Select the work/rest balance. Switch to a special mode for holiday weeks.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    {WEEK_MODES.map(mode => {
+                      const active = weekMode === mode.key;
+                      const colorMap = {
+                        emerald: active
+                          ? dm ? "bg-emerald-900/50 border-emerald-600/60 text-emerald-300" : "bg-emerald-50 border-emerald-400 text-emerald-800"
+                          : dm ? "bg-slate-800/60 border-slate-700/50 text-slate-400 hover:border-emerald-600/40 hover:text-emerald-400" : "bg-slate-50 border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-700",
+                        amber: active
+                          ? dm ? "bg-amber-900/50 border-amber-600/60 text-amber-300" : "bg-amber-50 border-amber-400 text-amber-800"
+                          : dm ? "bg-slate-800/60 border-slate-700/50 text-slate-400 hover:border-amber-600/40 hover:text-amber-400" : "bg-slate-50 border-slate-200 text-slate-600 hover:border-amber-300 hover:text-amber-700",
+                        rose: active
+                          ? dm ? "bg-rose-900/50 border-rose-600/60 text-rose-300" : "bg-rose-50 border-rose-400 text-rose-800"
+                          : dm ? "bg-slate-800/60 border-slate-700/50 text-slate-400 hover:border-rose-600/40 hover:text-rose-400" : "bg-slate-50 border-slate-200 text-slate-600 hover:border-rose-300 hover:text-rose-700",
+                      };
+                      return (
+                        <button key={mode.key} onClick={() => setWeekMode(mode.key)}
+                          className={`flex flex-col items-start px-5 py-3.5 rounded-xl border text-left min-w-[140px] ${colorMap[mode.color]}`}>
+                          <div className="flex items-center gap-2 mb-1">
+                            {active && <LI name="Check" size={11} className="flex-shrink-0" />}
+                            <span className="text-[12px] font-semibold">{mode.label}</span>
+                          </div>
+                          <span className="mono text-[13px] font-bold">{mode.key}</span>
+                          <span className={`text-[10px] mt-0.5 ${active ? "opacity-70" : tk.faint}`}>{mode.desc}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {weekMode !== "6+1" && (
+                    <div className={`mt-3 flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border text-[11px] ${dm ? "bg-amber-950/25 border-amber-800/40 text-amber-300" : "bg-amber-50 border-amber-200 text-amber-700"}`}>
+                      <LI name="Info" size={12} className="flex-shrink-0 mt-0.5" />
+                      <span>
+                        <strong>{currentWeekMode.label}</strong> active — each employee works <strong>{currentWeekMode.work} days</strong> and rests <strong>{currentWeekMode.rest} days</strong> this week.
+                        Rest days are evenly distributed to maintain near-equal daily coverage.
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Global Holidays */}
+                <div className={`rounded-2xl border p-5 ${tk.panel} shadow-sm`}>
+                  <div className="mb-3">
+                    <h2 className="text-[13px] font-semibold">Global Holidays</h2>
+                    <p className={`text-[11px] mt-0.5 ${tk.muted}`}>Marked days = all employees off (overrides individual rest days)</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {DAY_NAMES.map((day, i) => {
+                      const active = globalHolidays.includes(i);
+                      return (
+                        <button key={i} onClick={() => toggleHoliday(i)}
+                          className={`px-4 py-2 rounded-xl text-[12px] font-medium border ${
+                            active
+                              ? dm ? "bg-red-900/50 border-red-700/60 text-red-300" : "bg-red-100 border-red-300 text-red-700"
+                              : dm ? "bg-slate-800/60 border-slate-700/50 text-slate-400 hover:border-red-700/40 hover:text-red-400" : "bg-slate-50 border-slate-200 text-slate-600 hover:border-red-300 hover:text-red-600"
+                          }`}>
+                          {active ? "🎉 " : ""}{day}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Employee Input Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+
+                  {/* Priority Panel */}
+                  <div className={`rounded-2xl border p-5 ${tk.panel} shadow-sm`}>
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-amber-500" style={{boxShadow:"0 0 6px rgba(245,158,11,.5)"}} />
+                        <h2 className="text-[13px] font-semibold">Priority Employees</h2>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold mono border ${dm ? "bg-amber-950/50 border-amber-800/50 text-amber-400" : "bg-amber-50 border-amber-200 text-amber-700"}`}>
+                          {priorityEmployees.length}
+                        </span>
+                      </div>
+                      <button onClick={() => setShowPInput(v => !v)}
+                        className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-medium border ${dm ? "bg-amber-950/40 border-amber-800/50 text-amber-400 hover:bg-amber-950/70" : "bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100"}`}>
+                        <LI name="Plus" size={11} /> Add Names
+                      </button>
+                    </div>
+                    <p className={`text-[11px] mb-4 ${tk.muted}`}>✨ Top performers — mathematically spread to avoid clustering. Drag to reorder.</p>
+                    {showPInput && (
+                      <div className="mb-4 slide-y">
+                        <textarea value={priorityText} onChange={e => setPriorityText(e.target.value)}
+                          onKeyDown={e => { if (e.key === "Enter" && e.metaKey) importPriority(); }}
+                          placeholder={"Alice Johnson\nBob Smith, Carol White"}
+                          rows={5}
+                          className={`w-full px-3.5 py-3 rounded-xl border text-[13px] resize-none focus:outline-none focus:ring-2 ${tk.input}`} />
+                        <div className="flex gap-2 mt-2">
+                          <button onClick={importPriority} disabled={!priorityText.trim()}
+                            className="flex-1 py-2.5 rounded-xl text-[12px] font-semibold text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                            style={{background:"linear-gradient(to right,#f59e0b,#f97316)"}}>
+                            Import {previewPCount > 0 ? previewPCount : ""} Name{previewPCount !== 1 ? "s" : ""}
+                          </button>
+                          <button onClick={() => { setShowPInput(false); setPriorityText(""); }} className={`px-4 py-2 rounded-xl text-[12px] font-medium border ${tk.btn}`}>Cancel</button>
+                        </div>
+                        <p className={`text-[10px] mt-1.5 ${tk.faint}`}>Tip: ⌘+Enter to import</p>
+                      </div>
+                    )}
+                    {priorityEmployees.length === 0 ? (
+                      <div className={`flex flex-col items-center justify-center py-10 rounded-2xl border-2 border-dashed ${tk.emptyBorder} ${tk.muted}`}>
+                        <LI name="Star" size={26} className="mb-2 opacity-30" />
+                        <p className="text-[12px]">No priority employees yet</p>
+                        <p className={`text-[11px] mt-0.5 ${tk.faint}`}>Click "Add Names" above</p>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto pr-1">
+                        {priorityEmployees.map((emp, idx) => (
+                          <div key={emp.id} className="tag-in">
+                            <EmployeeBubble employee={emp} index={idx} isPriority
+                              onRemove={removePriority} onDragStart={pDragStart} onDragOver={pDragOver} onDrop={pDrop} isDarkMode={dm} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Standard Panel */}
+                  <div className={`rounded-2xl border p-5 ${tk.panel} shadow-sm`}>
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-blue-500" style={{boxShadow:"0 0 6px rgba(59,130,246,.4)"}} />
+                        <h2 className="text-[13px] font-semibold">Standard Staff</h2>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold mono border ${dm ? "bg-blue-950/50 border-blue-800/50 text-blue-400" : "bg-blue-50 border-blue-200 text-blue-700"}`}>
+                          {standardEmployees.length}
+                        </span>
+                      </div>
+                      <button onClick={() => setShowSInput(v => !v)}
+                        className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-medium border ${dm ? "bg-blue-950/40 border-blue-800/50 text-blue-400 hover:bg-blue-950/70" : "bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100"}`}>
+                        <LI name="Plus" size={11} /> Add Names
+                      </button>
+                    </div>
+                    <p className={`text-[11px] mb-4 ${tk.muted}`}>👤 Standard staff fill remaining schedule slots. Drag to change rest day assignment.</p>
+                    {showSInput && (
+                      <div className="mb-4 slide-y">
+                        <textarea value={standardText} onChange={e => setStandardText(e.target.value)}
+                          onKeyDown={e => { if (e.key === "Enter" && e.metaKey) importStandard(); }}
+                          placeholder={"Eve Williams\nFrank Davis, Grace Miller"}
+                          rows={5}
+                          className={`w-full px-3.5 py-3 rounded-xl border text-[13px] resize-none focus:outline-none focus:ring-2 ${tk.input}`} />
+                        <div className="flex gap-2 mt-2">
+                          <button onClick={importStandard} disabled={!standardText.trim()}
+                            className="flex-1 py-2.5 rounded-xl text-[12px] font-semibold text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                            style={{background:"linear-gradient(to right,#3b82f6,#06b6d4)"}}>
+                            Import {previewSCount > 0 ? previewSCount : ""} Name{previewSCount !== 1 ? "s" : ""}
+                          </button>
+                          <button onClick={() => { setShowSInput(false); setStandardText(""); }} className={`px-4 py-2 rounded-xl text-[12px] font-medium border ${tk.btn}`}>Cancel</button>
+                        </div>
+                        <p className={`text-[10px] mt-1.5 ${tk.faint}`}>Tip: ⌘+Enter to import</p>
+                      </div>
+                    )}
+                    {standardEmployees.length === 0 ? (
+                      <div className={`flex flex-col items-center justify-center py-10 rounded-2xl border-2 border-dashed ${tk.emptyBorder} ${tk.muted}`}>
+                        <LI name="Users" size={26} className="mb-2 opacity-30" />
+                        <p className="text-[12px]">No standard staff yet</p>
+                        <p className={`text-[11px] mt-0.5 ${tk.faint}`}>Click "Add Names" above</p>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto pr-1">
+                        {standardEmployees.map((emp, idx) => (
+                          <div key={emp.id} className="tag-in">
+                            <EmployeeBubble employee={emp} index={idx} isPriority={false}
+                              onRemove={removeStandard} onDragStart={sDragStart} onDragOver={sDragOver} onDrop={sDrop} isDarkMode={dm} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Algorithm info */}
+                {totalEmployees > 0 && (
+                  <div className={`rounded-2xl border p-5 ${dm ? "bg-slate-900/40 border-slate-800/40" : "bg-slate-50/80 border-slate-200/60"}`}>
+                    <div className="flex items-start gap-3">
+                      <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 ${dm ? "bg-slate-800 border border-slate-700" : "bg-white border border-slate-200 shadow-sm"}`}>
+                        <LI name="Info" size={13} className="text-amber-500" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h3 className="text-[12px] font-semibold mb-2.5">Live Algorithm Breakdown</h3>
+                        <div className={`mono text-[11px] leading-relaxed space-y-1 ${tk.muted}`}>
+                          <p>
+                            <span className="text-amber-400">P</span> = {priorityEmployees.length}&nbsp;&nbsp;
+                            <span className="text-blue-400">S</span> = {standardEmployees.length}&nbsp;&nbsp;
+                            <span className="text-emerald-400">N</span> = {totalEmployees}&nbsp;&nbsp;
+                            <span className="text-violet-400">Mode</span> = {weekMode}
+                          </p>
+                          {priorityEmployees.length > 0 && (
+                            <p>
+                              <span className="text-violet-400">Step</span> = ⌊{totalEmployees} ÷ {priorityEmployees.length}⌋ = {Math.floor(totalEmployees / priorityEmployees.length)}&nbsp;
+                              <span className={tk.faint}>(slots between each priority employee)</span>
+                            </p>
+                          )}
+                          <p>
+                            <span className="text-rose-400">RestDays</span>[i] = {weekMode === "6+1" ? "i mod 7" : weekMode === "5+2" ? "[i mod 7, (i mod 7 + 3) mod 7]" : "[i mod 7, (i+2) mod 7, (i+5) mod 7]"}
+                            {" → "}{masterSchedule.slice(0, Math.min(4, masterSchedule.length)).map(e => `${e.name.split(" ")[0]}→[${e.restDays.map(d => DAY_SHORT[d]).join("+")}]`).join(", ")}
+                            {masterSchedule.length > 4 ? " …" : ""}
+                          </p>
+                          <p className={tk.faint}>✓ Primary rest day is fixed every week. Special mode adds evenly-distributed extra rest days.</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {totalEmployees > 0 && (
+                  <button onClick={() => setActiveTab("schedule")}
+                    className="w-full py-3.5 rounded-2xl font-semibold text-[13px] flex items-center justify-center gap-2 text-white"
+                    style={{background:"linear-gradient(to right,#f59e0b,#f97316)",boxShadow:"0 8px 24px rgba(245,158,11,.2)"}}>
+                    View Generated Schedule <LI name="ChevronRight" size={15} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* ─────────── SCHEDULE TAB ─────────── */}
+            {activeTab === "schedule" && (
+              <div className="space-y-5">
+                <div className="print-title">ShiftWise — Weekly Employee Rest Schedule — Generated {new Date().toLocaleDateString()}</div>
+
+                {totalEmployees === 0 ? (
+                  <div className={`flex flex-col items-center justify-center py-24 rounded-2xl border-2 border-dashed ${tk.emptyBorder} ${tk.muted}`}>
+                    <LI name="Calendar" size={36} className="mb-3 opacity-25" />
+                    <p className="font-medium text-[14px]">No employees loaded</p>
+                    <p className={`text-[12px] mt-1 ${tk.faint}`}>Add employees in the Setup tab first</p>
+                    <button onClick={() => setActiveTab("input")} className="mt-5 px-5 py-2 rounded-xl text-[12px] font-medium text-white" style={{background:"linear-gradient(to right,#f59e0b,#f97316)"}}>
+                      Go to Setup
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {/* Actions row */}
+                    <div className="flex items-center justify-between gap-3 no-print">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className={`text-[12px] ${tk.muted}`}>
+                          <span className="font-semibold text-amber-500">{totalEmployees}</span> employees &middot;{" "}
+                          <span className="font-semibold">{priorityEmployees.length}</span> priority &middot;{" "}
+                          <span className="font-semibold">{standardEmployees.length}</span> standard
+                        </p>
+                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border mono ${
+                          weekMode === "6+1"
+                            ? dm ? "bg-emerald-950/40 border-emerald-800/40 text-emerald-400" : "bg-emerald-50 border-emerald-200 text-emerald-700"
+                            : weekMode === "5+2"
+                              ? dm ? "bg-amber-950/40 border-amber-800/40 text-amber-400" : "bg-amber-50 border-amber-200 text-amber-700"
+                              : dm ? "bg-rose-950/40 border-rose-800/40 text-rose-400" : "bg-rose-50 border-rose-200 text-rose-700"
+                        }`}>{currentWeekMode.label} — {weekMode}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button onClick={handleDownloadCSV}  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-medium border ${tk.btn}`}><LI name="Download" size={11} /> CSV</button>
+                        <button onClick={handleDownloadJSON} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-medium border ${tk.btn}`}><LI name="FileJson" size={11} /> JSON</button>
+                        <button onClick={handleCopyWhatsApp} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-medium border ${copied ? (dm?"bg-emerald-900/50 border-emerald-700/60 text-emerald-400":"bg-emerald-50 border-emerald-200 text-emerald-700"):tk.btn}`}>
+                          <LI name={copied?"Check":"Copy"} size={11} /> {copied?"Copied!":"WhatsApp"}
+                        </button>
+                        <button onClick={handlePrint} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-medium border ${tk.btn}`}><LI name="Printer" size={11} /> Print</button>
+                      </div>
+                    </div>
+
+                    {/* Weekly coverage strip */}
+                    <div className="grid grid-cols-7 gap-2 no-print">
+                      {scheduleByDay.map(({ dayIndex, isHoliday, workingCount }) => {
+                        const pct = totalEmployees > 0 ? (workingCount / totalEmployees) * 100 : 0;
+                        return (
+                          <div key={dayIndex} className={`rounded-xl p-2.5 text-center border ${tk.dayColor(dayIndex)} ${isHoliday ? "opacity-50" : ""}`}>
+                            <p className="text-[9px] font-bold uppercase tracking-widest mb-1">{DAY_SHORT[dayIndex]}</p>
+                            <p className={`text-xl font-bold mono ${isHoliday ? (dm ? "text-red-400" : "text-red-500") : ""}`}>{isHoliday ? "—" : workingCount}</p>
+                            <p className={`text-[9px] mt-0.5 ${tk.faint}`}>{isHoliday ? "Off" : `${pct.toFixed(0)}%`}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Schedule table */}
+                    <div className={`rounded-2xl border overflow-hidden shadow-sm ${tk.panel}`}>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead className={`text-[11px] uppercase tracking-widest ${tk.thead}`}>
+                            <tr>
+                              <th className="px-5 py-3 text-left font-semibold w-36">Day</th>
+                              <th className="px-5 py-3 text-left font-semibold">Resting</th>
+                              <th className="px-5 py-3 text-left font-semibold w-44">On Duty</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {scheduleByDay.map(({ dayIndex, dayName, restingEmployees, isHoliday }) => (
+                              <ScheduleRow key={dayIndex}
+                                dayIndex={dayIndex} dayName={dayName}
+                                restingEmployees={restingEmployees}
+                                totalEmployees={totalEmployees}
+                                isHoliday={isHoliday} isDarkMode={dm} />
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Individual roster search */}
+                    <div className={`rounded-2xl border p-5 ${tk.panel} shadow-sm`}>
+                      <div className="flex items-center justify-between gap-3 mb-4">
+                        <div>
+                          <h2 className="text-[13px] font-semibold">Individual Roster</h2>
+                          <p className={`text-[11px] mt-0.5 ${tk.muted}`}>
+                            Search by name · showing {currentWeekMode.rest} rest day{currentWeekMode.rest > 1 ? "s" : ""} per person ({currentWeekMode.label})
+                          </p>
+                        </div>
+                        <input type="search" placeholder="Search name…" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+                          className={`px-3 py-2 rounded-xl border text-[12px] w-44 focus:outline-none focus:ring-2 ${tk.input}`} />
+                      </div>
+                      {filteredRoster.length === 0 ? (
+                        <p className={`text-center py-8 text-[13px] ${tk.muted}`}>No employees match "{searchQuery}"</p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                          {filteredRoster.map(emp => (
+                            <div key={emp.id} className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border ${dm ? "bg-slate-800/40 border-slate-700/40" : "bg-slate-50 border-slate-200"}`}>
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className={`mono text-[10px] flex-shrink-0 ${tk.faint}`}>{emp.masterIndex + 1}</span>
+                                {emp.isPriority && <span className="text-amber-400 text-[11px] flex-shrink-0">✨</span>}
+                                <span className="text-[12px] font-medium truncate">{emp.name}</span>
+                              </div>
+                              <div className="flex gap-1 flex-shrink-0 ml-2">
+                                {emp.restDays.map((d, ri) => (
+                                  <span key={ri} className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border ${tk.dayColor(d)}`}>{DAY_SHORT[d]}</span>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* ─────────── ANALYTICS TAB ─────────── */}
+            {activeTab === "analytics" && (
+              <div className="space-y-5">
+                {totalEmployees === 0 ? (
+                  <div className={`flex flex-col items-center justify-center py-24 rounded-2xl border-2 border-dashed ${tk.emptyBorder} ${tk.muted}`}>
+                    <LI name="BarChart3" size={36} className="mb-3 opacity-25" />
+                    <p className="font-medium text-[14px]">No data to analyse</p>
+                    <button onClick={() => setActiveTab("input")} className="mt-5 px-5 py-2 rounded-xl text-[12px] font-medium text-white" style={{background:"linear-gradient(to right,#f59e0b,#f97316)"}}>
+                      Add Employees
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {/* KPI cards */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                      {[
+                        { label:"Total Staff",   val:stats.total,                 color:"text-amber-400",   bg:dm?"bg-amber-950/25 border-amber-800/30":"bg-amber-50 border-amber-200" },
+                        { label:"Avg. Daily",    val:stats.avg.toFixed(1),        color:"text-emerald-400", bg:dm?"bg-emerald-950/25 border-emerald-800/30":"bg-emerald-50 border-emerald-200" },
+                        { label:"Peak Day",      val:stats.peak,                  color:"text-blue-400",    bg:dm?"bg-blue-950/25 border-blue-800/30":"bg-blue-50 border-blue-200" },
+                        { label:"Lowest Day",    val:stats.low,                   color:"text-rose-400",    bg:dm?"bg-rose-950/25 border-rose-800/30":"bg-rose-50 border-rose-200" },
+                        { label:"Strong Days",   val:`${stats.perfectDays}/7`,    color:"text-violet-400",  bg:dm?"bg-violet-950/25 border-violet-800/30":"bg-violet-50 border-violet-200" },
+                        { label:"Coverage Score",val:`${stats.healthScore}%`,     color:stats.healthScore>75?"text-emerald-400":stats.healthScore>50?"text-amber-400":"text-rose-400", bg:dm?"bg-slate-800/50 border-slate-700/40":"bg-slate-100 border-slate-200" },
+                      ].map(({ label, val, color, bg }) => (
+                        <div key={label} className={`rounded-2xl border p-4 shadow-sm ${bg}`}>
+                          <p className={`text-[9px] font-semibold uppercase tracking-widest mb-1.5 ${tk.muted}`}>{label}</p>
+                          <p className={`text-3xl font-bold mono ${color}`}>{val}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Health badge */}
+                    <div className={`flex items-center gap-3 px-4 py-3 rounded-xl border ${
+                      stats.healthScore > 75
+                        ? dm?"bg-emerald-950/25 border-emerald-800/40 text-emerald-300":"bg-emerald-50 border-emerald-200 text-emerald-700"
+                        : stats.healthScore > 50
+                          ? dm?"bg-amber-950/25 border-amber-800/40 text-amber-300":"bg-amber-50 border-amber-200 text-amber-700"
+                          : dm?"bg-rose-950/25 border-rose-800/40 text-rose-300":"bg-rose-50 border-rose-200 text-rose-700"
+                    }`}>
+                      <LI name="ShieldCheck" size={15} className="flex-shrink-0" />
+                      <p className="text-[12px] font-medium">
+                        {stats.healthScore > 75 ? "Excellent coverage balance — rest days are evenly distributed across the week."
+                          : stats.healthScore > 50 ? "Good coverage balance — minor variance between peak and low days."
+                          : "Coverage variance is high — consider adjusting employee count or mode."}
+                        {weekMode !== "6+1" && ` (${currentWeekMode.label} active — ${currentWeekMode.work}W+${currentWeekMode.rest}R)`}
+                      </p>
+                    </div>
+
+                    {/* Bar chart */}
+                    <div className={`rounded-2xl border p-5 ${tk.panel} shadow-sm`}>
+                      <div className="flex items-center gap-2 mb-5">
+                        <LI name="TrendingUp" size={14} className="text-amber-500" />
+                        <h2 className="text-[13px] font-semibold">Daily Staffing Levels</h2>
+                      </div>
+                      <div className="space-y-2.5">
+                        {scheduleByDay.map(({ dayIndex, isHoliday, workingCount }) => {
+                          const pct = totalEmployees > 0 ? (workingCount / totalEmployees) * 100 : 0;
+                          const bar = isHoliday ? "bg-red-500/40" : pct > 80 ? "bg-emerald-500" : pct > 60 ? "bg-blue-500" : pct > 40 ? "bg-amber-500" : "bg-rose-500";
+                          return (
+                            <div key={dayIndex} className="flex items-center gap-3">
+                              <span className={`mono text-[11px] w-9 text-right flex-shrink-0 ${tk.muted}`}>{DAY_SHORT[dayIndex]}</span>
+                              <div className={`flex-1 h-7 rounded-xl overflow-hidden ${dm ? "bg-slate-800/70" : "bg-slate-100"}`}>
+                                <div className={`h-full rounded-xl flex items-center px-2.5 ${bar}`} style={{ width:`${Math.max(pct, isHoliday?100:2)}%` }}>
+                                  {(pct > 12 || isHoliday) && (
+                                    <span className={`text-[10px] font-semibold ${isHoliday ? "text-red-300" : "text-white"}`}>
+                                      {isHoliday ? "Holiday — All Off" : workingCount}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <span className={`mono text-[11px] w-14 flex-shrink-0 text-right ${tk.muted}`}>{isHoliday ? "—" : `${pct.toFixed(0)}%`}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Rest day distribution */}
+                    <div className={`rounded-2xl border p-5 ${tk.panel} shadow-sm`}>
+                      <h2 className="text-[13px] font-semibold mb-1">Rest Day Distribution</h2>
+                      <p className={`text-[11px] mb-5 ${tk.muted}`}>Employees resting per day — {currentWeekMode.label} ({weekMode})</p>
+                      <div className="grid grid-cols-7 gap-2">
+                        {DAY_NAMES.map((_, i) => {
+                          const count     = masterSchedule.filter(e => e.restDays.includes(i)).length;
+                          const isHoliday = globalHolidays.includes(i);
+                          return (
+                            <div key={i} className={`rounded-2xl p-3 text-center border ${tk.dayColor(i)}`}>
+                              <p className="text-[9px] font-bold uppercase tracking-widest mb-1.5">{DAY_SHORT[i]}</p>
+                              <p className="text-2xl font-bold mono">{count}</p>
+                              {isHoliday && <p className="text-[9px] mt-1 opacity-60">+Holiday</p>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Full roster table */}
+                    <div className={`rounded-2xl border overflow-hidden shadow-sm ${tk.panel}`}>
+                      <div className={`px-5 py-4 border-b ${tk.divider}`}>
+                        <h2 className="text-[13px] font-semibold">Complete Master Roster</h2>
+                        <p className={`text-[11px] mt-0.5 ${tk.muted}`}>Final interleaved order · {currentWeekMode.label} ({weekMode})</p>
+                      </div>
+                      <div className="overflow-x-auto" style={{maxHeight:"480px"}}>
+                        <table className="w-full text-sm">
+                          <thead className={`sticky top-0 text-[11px] uppercase tracking-widest ${tk.thead}`}>
+                            <tr>
+                              <th className="px-5 py-3 text-left font-semibold w-12">#</th>
+                              <th className="px-5 py-3 text-left font-semibold">Name</th>
+                              <th className="px-5 py-3 text-left font-semibold">Type</th>
+                              <th className="px-5 py-3 text-left font-semibold">Rest Day(s)</th>
+                              <th className="px-5 py-3 text-left font-semibold hidden md:table-cell">Weekly Pattern</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {masterSchedule.map(emp => (
+                              <tr key={emp.id} className={`border-b ${dm ? "border-slate-800/40 hover:bg-slate-800/20" : "border-slate-100 hover:bg-slate-50"}`}>
+                                <td className={`px-5 py-2.5 mono text-[11px] ${tk.muted}`}>{emp.masterIndex + 1}</td>
+                                <td className="px-5 py-2.5">
+                                  <div className="flex items-center gap-1.5">
+                                    {emp.isPriority && <span className="text-amber-400 text-[11px]">✨</span>}
+                                    <span className="text-[13px] font-medium">{emp.name}</span>
+                                  </div>
+                                </td>
+                                <td className="px-5 py-2.5">
+                                  <span className={`px-2 py-0.5 rounded-lg text-[10px] border font-medium ${emp.isPriority ? (dm?"bg-amber-950/50 border-amber-800/40 text-amber-400":"bg-amber-50 border-amber-200 text-amber-700") : (dm?"bg-slate-800/60 border-slate-600/40 text-slate-400":"bg-slate-100 border-slate-200 text-slate-600")}`}>
+                                    {emp.isPriority ? "Priority" : "Standard"}
+                                  </span>
+                                </td>
+                                <td className="px-5 py-2.5">
+                                  <div className="flex gap-1 flex-wrap">
+                                    {emp.restDays.map((d, ri) => (
+                                      <span key={ri} className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${tk.dayColor(d)}`}>{DAY_NAMES[d]}</span>
+                                    ))}
+                                  </div>
+                                </td>
+                                <td className="px-5 py-2.5 hidden md:table-cell">
+                                  <div className="flex gap-0.5">
+                                    {DAY_SHORT.map((d, di) => {
+                                      const isH = globalHolidays.includes(di);
+                                      const isR = emp.restDays.includes(di);
+                                      return (
+                                        <div key={di} title={`${d}: ${isH?"Holiday":isR?"Rest":"Work"}`}
+                                          className={`w-6 h-5 rounded text-[8px] flex items-center justify-center font-bold border mono ${
+                                            isH ? (dm?"bg-red-900/50 border-red-800/50 text-red-400":"bg-red-100 border-red-200 text-red-500")
+                                              : isR ? (dm?"bg-amber-950/60 border-amber-800/40 text-amber-400":"bg-amber-100 border-amber-200 text-amber-600")
+                                              : (dm?"bg-emerald-950/40 border-emerald-900/40 text-emerald-500":"bg-emerald-50 border-emerald-200 text-emerald-600")
+                                          }`}>
+                                          {isH ? "H" : isR ? "R" : "W"}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Formula box */}
+                    <div className={`rounded-2xl border p-5 ${dm ? "bg-slate-900/40 border-slate-800/40" : "bg-slate-50 border-slate-200"}`}>
+                      <div className="flex items-start gap-3">
+                        <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 ${dm ? "bg-slate-800 border border-slate-700" : "bg-white border border-slate-200 shadow-sm"}`}>
+                          <LI name="Info" size={13} className="text-amber-500" />
+                        </div>
+                        <div className="flex-1">
+                          <h3 className="text-[12px] font-semibold mb-3">Universal Schedule Formula — ShiftWise</h3>
+                          <div className={`mono text-[11px] leading-loose ${tk.muted} space-y-1`}>
+                            <p><span className={tk.faint}>Given team of N employees (P priority + S standard):</span></p>
+                            <p className="pl-3"><span className="text-amber-400">Step</span> = ⌊N ÷ P⌋  <span className={tk.faint}>(≈ one priority per Step slots)</span></p>
+                            <p className="pl-3"><span className="text-rose-400">RestDays</span>[i] = {weekMode==="6+1"?"{ i mod 7 }":weekMode==="5+2"?"{ i mod 7, (i+3) mod 7 }":"{ i mod 7, (i+2) mod 7, (i+5) mod 7 }"}</p>
+                            <p className="pl-3"><span className="text-cyan-400">Coverage</span>[d] = N − |{'{'}i : d ∈ RestDays[i]{'}'}|</p>
+                            <p className="mt-2 pl-3 italic text-[10px] leading-snug">
+                              Normal (6+1): 1 rest day per employee, fixed forever.
+                              Short (5+2): second rest day offset +3 days (maximally spaced).
+                              Mini (4+3): extra rest days at +2 and +5 (evenly spread). All modes keep near-equal daily coverage.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </main>
+
+          {/* Mobile bottom bar */}
+          {totalEmployees > 0 && (
+            <div className={`sm:hidden fixed bottom-0 left-0 right-0 border-t flex gap-2 p-3 no-print ${tk.panelGlass} ${tk.divider}`}>
+              <button onClick={handleDownloadCSV}  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[11px] font-medium border ${tk.btn}`}><LI name="Download" size={12} />CSV</button>
+              <button onClick={handleCopyWhatsApp} className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[11px] font-medium border ${tk.btn}`}><LI name="Copy" size={12} />Share</button>
+              <button onClick={handlePrint}        className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[11px] font-medium border ${tk.btn}`}><LI name="Printer" size={12} />Print</button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    /* Mount */
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
